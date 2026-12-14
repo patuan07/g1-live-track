@@ -69,3 +69,10 @@ laptop speed, a real webcam and the real robot are untested.
 - After GO the stand is held open-loop (PD to the standing pose, like `tracker_deploy.py` before arming); the policy only takes over at the first START.
 - `--rec file.npy` (real): per 20 ms tick `[t, q(29), dq(29), gyro(3), target(29)]`, for analysing vibration. The page shows `cmd_hz` (should be ~500), `writer_late`, `writer_max_gap_ms` (command gaps > 6 ms).
 - DAMP = kp 0, kd 8 for 1 s (passive viscous damping, the same as tracker_deploy's `o`), then the process exits. It does not hold the pose.
+
+## Modes (same idea as pico_stream.py: DEFAULT <-> FOLLOW, FREEZE/RESUME)
+- **DEFAULT**: the policy holds the standing pose. Start state, and where everything returns to.
+- **START** (x = delay, y = seconds): FOLLOW the person; after y s, or END, or **no person for `--lost-stand` s (default 2)**, it blends back to DEFAULT (2 s) and stays there. Press START again for the next run.
+- **FREEZE**: while following, hold the current pose and ignore the stream. **RESUME**: follow again (0.5 s blend from the frozen pose).
+- `--lost-stand 0`: no return on a lost person, the last pose is held instead (and the chase resumes when the person is back).
+- Untested warning: in the PC sim with the live laptop camera the simulated robot tilted past 85 deg a second after START. Likely the first pose of whoever is in view (no calibration on a straight standing pose like PICO's `live`). Try every new set-up in the simulator with `--view` first.

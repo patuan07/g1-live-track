@@ -133,6 +133,8 @@ def main():
     ap.add_argument("--auto-end", type=float, default=None, help="seconds after start to end by itself (tests)")
     ap.add_argument("--ui", type=int, default=8080, help="control page on http://127.0.0.1:<port> (0 = off)")
     ap.add_argument("--view", action="store_true", help="simulator only: open a MuJoCo window that follows the robot")
+    ap.add_argument("--lost-stand", type=float, default=2.0, metavar="S",
+                    help="while following: no person for S seconds -> blend back to the default standing pose (0 = off, hold the last pose instead)")
     ap.add_argument("--rec", default="", help="--real: record time, q, dq, gyro, target per tick to this .npy (for vibration analysis)")
     ap.add_argument("--out", default="")
     ap.add_argument("--log", default="", help="per-frame latency log (.npy)")
@@ -178,6 +180,7 @@ def main():
     rec = []
     lat, rows, comp, tilt_max, fell = [], [], [], 0.0, None
     t0, first, started, t_start, ended, tick = time.time(), None, False, None, False, 0
+    frozen, last_ok = False, time.time()
     start_at, track_s = None, None      # START from the page: begin following at start_at (delay x), end track_s seconds later (y)
     while True:
         while True:
@@ -192,8 +195,10 @@ def main():
             if h["ok"]:
                 jp, rp, rq = net.unpack(pay, 29, 3, 4)
                 lat.append((t_arr - h["t_cap"], h["gem_ms"], h["rt_ms"]))
-                rs.feed(h["t_cap"], jp, rp, rq)
-            else:
+                last_ok = time.time()
+                if not frozen:
+                    rs.feed(h["t_cap"], jp, rp, rq)
+            elif not frozen:
                 rs.lose()
         try:
             c = cmds.get_nowait()
@@ -216,19 +221,26 @@ def main():
             c = "start"
         if a.auto_end is not None and started and not ended and time.time() - t_start > a.auto_end:
             c = "end"
+        if a.lost_stand and started and not ended and not frozen and time.time() - max(last_ok, t_start) > a.lost_stand:
+            c = "end"; print(f"\n[feeder] no person for {a.lost_stand:g} s -> back to the default (standing) pose", flush=True)
         if track_s and started and not ended and time.time() - t_start > track_s:
             c = "end"; print(f"\n[feeder] {track_s:g} s of tracking are over -> back to the standing pose", flush=True)
         if c == "start":
             if not engaged:
                 be.seed_to(live, pol); live.tick(be.state()); engaged = True      # policy takes over from the held stand
             live.start(); started, ended, t_start = True, False, time.time(); print("\n[feeder] START", flush=True)
+        elif c == "freeze" and started and not ended and not frozen:
+            frozen = True; live.hold(); live.pend.clear(); print("\n[feeder] FREEZE: holding the current pose, stream ignored", flush=True)
+        elif c == "resume" and frozen:
+            frozen, last_ok = False, time.time(); print("\n[feeder] RESUME: following again", flush=True)
         elif c == "end":
+            frozen = False
             if start_at is not None:
                 start_at = None; print("\n[feeder] pending START cancelled", flush=True)
             if started and not ended:
                 live.end(); ended = True; print("\n[feeder] END", flush=True)
         elif c == "o":
-            start_at = None
+            start_at, frozen = None, False
             if a.real:
                 be.robot.damp("`o` -> damping"); status["state"] = "DAMPED"
         elif c == "quit":
@@ -254,7 +266,7 @@ def main():
             print(f"\r[feeder] {live.state:8s} tilt={tilt:4.1f} tick {1e3 * np.mean(comp[-FPS:]):4.1f} ms ahead={live.n - 1 - live.k:3d}  "
                   f"cam->ref {1e3 * L[:, 0].mean():4.0f} ms (gem {L[:, 1].mean():3.0f}, retarget {L[:, 2].mean():3.0f})  "
                   f"in={rs.n_in} out={rs.n_out} {live.stats}", end="", flush=True)
-        status.update(state=live.state, tilt=round(tilt, 1), tick_ms=round(1e3 * np.mean(comp[-FPS:]), 1),
+        status.update(mode_now="FROZEN" if frozen else "FOLLOW" if started and not ended else "DEFAULT", state=live.state, tilt=round(tilt, 1), tick_ms=round(1e3 * np.mean(comp[-FPS:]), 1),
                       ahead=live.n - 1 - live.k, cam_to_ref_ms=round(1e3 * float(np.mean([l[0] for l in lat[-30:]])) if lat else 0),
                       frames_in=rs.n_in, stats=str(live.stats))
         now = time.time()

@@ -13,7 +13,7 @@ PAGE = """<!doctype html><meta charset=utf-8><title>g1-live</title>
 &nbsp;&nbsp;<label>Track for y <input id=dy type=number min=1 max=600 step=1 value=20 style="width:70px;font-size:18px"> s</label>
 &nbsp;<small>then it returns to the standing pose and holds it</small></div>
 <div><button id=go onclick="c('go')">GO (real: take joints, stand)</button><button id=start onclick="c('start&x='+dx.value+'&y='+dy.value)">START</button>
-<button id=end onclick="c('end')">END</button><button id=o onclick="c('o')">DAMP</button><button onclick="c('quit')">quit</button></div>
+<button id=end onclick="c('end')">END</button><button onclick="c('freeze')">FREEZE</button><button onclick="c('resume')">RESUME</button><button id=o onclick="c('o')">DAMP</button><button onclick="c('quit')">quit</button></div>
 <div id=st></div>
 <script>function c(x){fetch('/cmd?c='+x,{method:'POST'})}
 setInterval(async()=>{try{const s=await (await fetch('/status')).json();
@@ -56,7 +56,7 @@ def serve(port, cmds, status, cam_port=8081):
                 except ValueError:
                     return self._send(b"bad x/y", "text/plain")
                 cmds.put(f"start {x:g} {y:g}")
-            elif c in ("go", "end", "o", "quit"):
+            elif c in ("go", "end", "o", "quit", "freeze", "resume"):
                 cmds.put(c)
             self._send(b"ok", "text/plain")
 
