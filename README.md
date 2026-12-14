@@ -1,0 +1,32 @@
+# g1-live-track
+
+Live feeder for HEFT / GRIT (G1 whole-body trackers, CPU onnxruntime). Separate from `sonic-workspace`.
+
+Chain: laptop camera (`scripts/cam_send.py`) -> PC (`scripts/pc_pipeline.sh`: GEM-X + live retargeter) -> reference frames ->
+laptop `python -m g1live.live_run` (HEFT/GRIT) -> MuJoCo (default) or the real G1 over DDS (`--real --iface`, opt-in).
+**Setup of both machines, commands, ports and measured numbers: see LAPTOP.md.** The laptop needs only this repo (no GEM-X, no SONIC);
+the PC needs the GEM-X venv and the SOMA venv (paths in `scripts/pc_pipeline.sh`).
+
+    uv venv .venv && uv pip install -e .
+    .venv/bin/python -m g1live.sim_live --policy heft --clip data/02_boxing.raw.npz [--delay 0.15 --jitter 0.06 --drop 0.1]
+
+- `src/g1live/live.py` — `Live`: push(jp, rp, rq) per frame, tick(state) -> 29 targets, start()/end(). Makes velocities, places the
+  stream on the robot, 1 s blend from stand to the stream on start, 2 s blend to stand on end. No limits on what is followed.
+- `src/g1live/policies.py` — Heft, Grit, Plant (copied from sonic-workspace/scripts/trackers).
+- `assets/` — authors' configs/onnx + ball-hand models (meshdir rewritten) + G1 xml for FK. `data/` — sample 50 Hz clips.
+- `src/g1live/robot.py` — real G1 DDS I/O (used by `live_run --real`); needs the operator's explicit OK before anything moves it.
+
+## Retargeter (SOMA -> G1), streaming
+`src/g1live/retarget_live.py` — `LiveRetarget.step(global_orient, body_pose, transl|None) -> jp, rp, rq`. Runs in the SOMA venv
+(`whole-body-controllers/soma-retargeter/.venv`, cwd = GEM-X). Verified: streamed frame by frame it equals the offline retargeter
+exactly (0.00 deg over 150 frames of dancing), 38 ms/frame on CPU (steady). `scripts/test_retarget_live.py` reproduces that.
+Live GEM-X output has no global translation -> pass transl=None: pelvis fixed, no walking/squat. `Live` puts the first frame's
+lowest sole on the floor.
+    .venv/bin/python -m g1live.sim_live --policy heft --clip data/dancing_live_retarget_30hz.npz --stream30
+
+## Floor (feet on the ground) — compared with the client
+`floor.py`: causal version of the client's level_floor + ground_stage. `scripts/compare_client.py data/compare` builds the
+client's clip from the same retargeted take (offline CSV -> level_floor -> make_clip -> ground) and compares. Dancing take:
+live floor (0.8 s min window, 0.3 s low-pass) vs client: lowest-sole height differs by 0.5 cm mean / 0.8 cm max, no frame below -2 cm,
+none floating > 5 cm. A 2 s window (first try) lagged the 18 cm height drift and floated 5 cm. Not live: the client's tilted-floor
+plane fit (needs a whole walk).

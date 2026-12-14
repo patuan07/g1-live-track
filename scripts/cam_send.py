@@ -1,0 +1,94 @@
+"""Laptop: camera -> JPEG frames -> the PC's gemx_worker (over Tailscale / LAN). Needs only opencv-python.
+
+  python scripts/cam_send.py --host <pc tailscale name or ip> --port 5600 [--cam 0] [--size 640x480] [--quality 80]
+        [--rotate cw|ccw|180] [--source video.mp4]      (a video file instead of the camera, for rehearsals)
+Only the newest frame is ever sent: if the link is slower than the camera, frames are dropped, the delay does not grow.
+Each frame carries its capture time (this machine's clock); the feeder on this laptop uses it to time the stream.
+"""
+import argparse
+import sys
+import threading
+import time
+from pathlib import Path
+
+import cv2
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from g1live import net  # noqa: E402
+
+ROT = {"cw": cv2.ROTATE_90_CLOCKWISE, "ccw": cv2.ROTATE_90_COUNTERCLOCKWISE, "180": cv2.ROTATE_180}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", required=True)
+    ap.add_argument("--port", type=int, default=5600)
+    ap.add_argument("--cam", type=int, default=0)
+    ap.add_argument("--source", default=None, help="video file instead of a camera")
+    ap.add_argument("--size", default="640x480")
+    ap.add_argument("--fps", type=float, default=30.0, help="camera frame rate to ask for (video file: its own rate)")
+    ap.add_argument("--quality", type=int, default=80, help="JPEG quality")
+    ap.add_argument("--rotate", choices=list(ROT), default=None)
+    ap.add_argument("--loop", action="store_true")
+    a = ap.parse_args()
+
+    if a.source:
+        cap = cv2.VideoCapture(a.source)
+        rate = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    else:
+        cap = cv2.VideoCapture(a.cam)
+        w, h = (int(x) for x in a.size.split("x"))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, w); cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG")); cap.set(cv2.CAP_PROP_FPS, a.fps)
+        rate = 0.0
+    if not cap.isOpened():
+        raise SystemExit("cannot open the camera / video")
+
+    cond = threading.Condition()
+    slot = {"f": None, "t": 0.0, "seq": 0}
+
+    def grab():
+        t0, i = time.time(), 0
+        while True:
+            ok, f = cap.read()
+            if not ok:
+                if a.source and a.loop:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0); continue
+                with cond:
+                    slot["seq"] = -1; cond.notify_all()
+                return
+            if rate:
+                time.sleep(max(0.0, t0 + i / rate - time.time())); i += 1
+            if a.rotate:
+                f = cv2.rotate(f, ROT[a.rotate])
+            with cond:
+                slot.update(f=f, t=time.time(), seq=slot["seq"] + 1); cond.notify_all()
+    threading.Thread(target=grab, daemon=True).start()
+
+    print(f"connecting to {a.host}:{a.port} ...", flush=True)
+    sock = net.connect(a.host, a.port, wait=600)
+    print("connected; sending", flush=True)
+    last, n, t_rate, nb, ms = 0, 0, time.time(), 0, []
+    while True:
+        with cond:
+            cond.wait_for(lambda: slot["seq"] != last)
+            if slot["seq"] < 0:
+                break
+            f, t, last = slot["f"], slot["t"], slot["seq"]
+        t1 = time.time()
+        ok, jpg = cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, a.quality])
+        data = jpg.tobytes()
+        try:
+            net.send(sock, dict(seq=n, t_cap=t, w=f.shape[1], h=f.shape[0]), data)
+        except OSError:
+            print("\nlink closed", flush=True); break
+        n += 1; nb += len(data); ms.append((time.time() - t1) * 1e3)
+        if time.time() - t_rate > 2:
+            dt = time.time() - t_rate
+            print(f"\r{n} frames  {len(ms) / dt:4.1f} fps  {nb / dt / 1e3:5.0f} kB/s  encode+send {sum(ms) / len(ms):4.1f} ms  skipped={last - n}",
+                  end="", flush=True)
+            t_rate, nb, ms = time.time(), 0, []
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,61 @@
+# Laptop + PC live demo (camera -> GEM-X -> retarget -> HEFT/GRIT -> G1)
+
+```
+laptop webcam --cam_send.py--> PC :5600  gemx_worker (GPU) --> retarget_worker (CPU) --> PC :5602
+                                                                                          |
+laptop  live_run.py  <------------------------------ reference frames (Tailscale) -------+
+        -> HEFT/GRIT 50 Hz -> robot (DDS, --real)   or   MuJoCo (default)
+```
+Both connections are opened by the laptop. PC Tailscale name: `lab008-yam` (100.110.154.45).
+
+## 1. PC (this machine)
+```bash
+cd ~/workspace/tuan/g1-live-track
+~/workspace/tuan/vidbench/bin/heavy.sh --mem 12 --need 8 --gpu-need 5000 -- ./scripts/pc_pipeline.sh
+```
+Wait for `[gemx] waiting for the camera` (~1 min first time). Logs: `logs/gemx.log`, `logs/retarget.log`.
+
+## 2. Laptop, once
+```bash
+rsync -a --exclude .venv --exclude logs lab008@lab008-yam:workspace/tuan/g1-live-track ~/      # ~150 MB
+cd ~/g1-live-track && uv venv && uv pip install -e . opencv-python
+uv pip install unitree_sdk2py   # only for --real (or the Unitree repo's install, same as tracker_deploy.py)
+```
+
+## 3. Laptop, every run (in this order; first do it in the simulator)
+```bash
+# terminal A: the feeder. Simulator (nothing moves):
+.venv/bin/python -m g1live.live_run --policy heft --pc lab008-yam
+# terminal B: the camera
+.venv/bin/python scripts/cam_send.py --host lab008-yam --cam 0 --size 640x480 --fps 30     # --rotate cw|ccw|180 if sideways
+```
+In terminal A type `start` (the model follows you), `end` (2 s blend to stand), `quit`.
+Check the printout: `tick` must stay well under 20 ms (the PC does ~1 ms for HEFT; laptop number unknown), `cam->ref` ~215 ms on the PC.
+
+## 4. Real robot (ONLY the operator at the robot; needs an explicit OK first)
+Robot in the same state as for `tracker_deploy.py` (low-level accepted). Same as above plus `--real --iface <nic>` (the NIC on 192.168.123.x):
+```bash
+.venv/bin/python -m g1live.live_run --policy heft --pc lab008-yam --real --iface enp7s0
+```
+Nothing is sent until you type `go`; then the joints ramp to the standing pose in 3 s, `start` follows the camera, `o` or Ctrl-C damps.
+Opt-in (off by default, they cost fidelity): `--watch-state` damps if lowstate is silent 0.5 s; `--watch-loop` damps if the 50 Hz loop stalls 0.3 s
+(a laptop hiccup would then drop the robot). The robot's own yaw is used for the start, so it need not face a particular way.
+
+## Measured in sim on the PC (GPU shared with the other stack)
+GEM-X ~6.5 fps (153 ms/frame; drops frames instead of queueing), retarget ~40-60 ms, camera->reference 215 ms median / 232 ms p95,
+HEFT tick 1 ms median / 2 ms p99. Person out of view for 7 s: LOST -> pose held -> back -> chased, no fall.
+Caveats: no pelvis translation (no walking/squatting); after a person-lost the chase may stay in the blend for a while on fast motion;
+laptop speed, a real webcam and the real robot are untested.
+
+## Known gaps / things to check on the laptop (untested)
+- `rsync` line assumes user `lab008` on `lab008-yam` over Tailscale; change the user if different, and the laptop must be on the same tailnet.
+- `uv pip install unitree_sdk2py` is unverified; if it fails install it the way the `tracker_deploy.py` setup did (only needed for `--real`).
+- `--iface`: `enp7s0` is the PC's NIC name. Find the laptop's with `ip a` (the one on 192.168.123.x).
+- Webcam: `--cam`, `--size`, `--rotate` may need adjusting; a real webcam has not been tried (only video files through `cam_send.py`).
+- Laptop CPU speed for HEFT/GRIT at 50 Hz unknown (PC: ~1 ms HEFT). Watch `tick` in the feeder printout; it must stay under 20 ms. GRIT is slower than HEFT, try it in sim first.
+- `--real` has never been run, not even against a dummy lowstate. Expect to debug it at the robot, with the operator present and an explicit OK.
+- Network: the camera sends ~1.7 MB/s of JPEG; a weak Tailscale link (relayed, not direct) adds latency. Check `tailscale status` shows a direct connection.
+- First PC start takes ~1 min (model loads); the retargeter fetches newton-assets from GitHub once and then uses its cache (falls back to cache offline, by code reading only).
+- GEM-X speed measured with the GPU shared (~6.5 fps); alone it should be faster, not yet measured.
+- No pelvis translation (no walking/squatting); after person-lost, chase on fast motion can stay in the blend for a while.
+- The PC pipeline holds the GPU (~5 GB) while running and takes the global heavy.sh lock, so no other heavy job can start.
