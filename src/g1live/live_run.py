@@ -20,7 +20,7 @@ import time
 
 import numpy as np
 
-from . import net
+from . import net, ui
 from .live import Live
 from .policies import Grit, Heft
 from .refs import FPS, STAND_Q, Kinematics
@@ -118,6 +118,7 @@ def main():
     ap.add_argument("--watch-loop", action="store_true", help="--real, opt-in: damp if this 50 Hz loop stalls for 0.3 s")
     ap.add_argument("--auto-start", type=float, default=None, help="seconds after the first frame to start by itself (tests)")
     ap.add_argument("--auto-end", type=float, default=None, help="seconds after start to end by itself (tests)")
+    ap.add_argument("--ui", type=int, default=8080, help="control page on http://127.0.0.1:<port> (0 = off)")
     ap.add_argument("--out", default="")
     ap.add_argument("--log", default="", help="per-frame latency log (.npy)")
     a = ap.parse_args()
@@ -136,10 +137,15 @@ def main():
     cmds = queue.Queue()
     threading.Thread(target=lambda: [cmds.put(l.strip()) for l in sys.stdin], daemon=True).start()
 
+    status = dict(mode="REAL ROBOT" if a.real else "simulator", state="connecting")
+    if a.ui:
+        ui.serve(a.ui, cmds, status)
+        print(f"[feeder] control page: http://127.0.0.1:{a.ui}", flush=True)
     if a.real:
         be = RealBackend(a, kin, pol, plant)
         live = Live(pol, kin, yaw=be.yaw())
         be.seed_to(live, pol)
+        status["state"] = "press GO"
         be.go(cmds)
         for _ in range(3):
             live.tick(be.state())                       # the policy's first outputs are made before it commands
@@ -180,7 +186,7 @@ def main():
         elif c == "end":
             live.end(); ended = True; print("\n[feeder] END", flush=True)
         elif c == "o" and a.real:
-            be.robot.damp("`o` -> damping")
+            be.robot.damp("`o` -> damping"); status["state"] = "DAMPED"
         elif c == "quit":
             break
         st = be.state()
@@ -199,6 +205,9 @@ def main():
             print(f"\r[feeder] {live.state:8s} tilt={tilt:4.1f} tick {1e3 * np.mean(comp[-FPS:]):4.1f} ms ahead={live.n - 1 - live.k:3d}  "
                   f"cam->ref {1e3 * L[:, 0].mean():4.0f} ms (gem {L[:, 1].mean():3.0f}, retarget {L[:, 2].mean():3.0f})  "
                   f"in={rs.n_in} out={rs.n_out} {live.stats}", end="", flush=True)
+        status.update(state=live.state, tilt=round(tilt, 1), tick_ms=round(1e3 * np.mean(comp[-FPS:]), 1),
+                      ahead=live.n - 1 - live.k, cam_to_ref_ms=round(1e3 * float(np.mean([l[0] for l in lat[-30:]])) if lat else 0),
+                      frames_in=rs.n_in, stats=str(live.stats))
         tick += 1
         if live.state == "standing" and ended:
             break

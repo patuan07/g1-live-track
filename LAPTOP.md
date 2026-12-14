@@ -29,7 +29,7 @@ uv pip install unitree_sdk2py   # only for --real (or the Unitree repo's install
 # terminal B: the camera
 .venv/bin/python scripts/cam_send.py --host lab008-yam --cam 0 --size 640x480 --fps 30     # --rotate cw|ccw|180 if sideways
 ```
-In terminal A type `start` (the model follows you), `end` (2 s blend to stand), `quit`.
+Open **http://127.0.0.1:8080** in the laptop's browser: buttons GO (real only), START, END, DAMP, quit, plus live status (state, tilt, tick ms, latency). Typing `start`/`end`/`quit` in terminal A also works. `--ui 0` turns the page off, `--ui <port>` changes the port.
 Check the printout: `tick` must stay well under 20 ms (the PC does ~1 ms for HEFT; laptop number unknown), `cam->ref` ~215 ms on the PC.
 
 ## 4. Real robot (ONLY the operator at the robot; needs an explicit OK first)
