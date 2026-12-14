@@ -35,7 +35,7 @@ class Robot:
         self.beat = time.monotonic()
         self.watch_state, self.watch_loop, self.state_s, self.loop_s = watch_state, watch_loop, state_s, loop_s
         self.damp_why = None
-        self.sent = 0
+        self.sent, self.late, self.max_gap, self._last = 0, 0, 0.0, None
         self.temperature, self.warned = 0.0, False
         self.cmd, self.crc = unitree_hg_msg_dds__LowCmd_(), CRC()
         self.sub = ChannelSubscriber("rt/lowstate", LowState_)
@@ -63,6 +63,11 @@ class Robot:
         return max((max(np.ravel(getattr(m.motor_state[i], "temperature", 0))) for i in range(N)), default=0.0)
 
     def _write(self, q, kp, kd):
+        t = time.monotonic()
+        if self._last is not None:
+            self.max_gap = max(self.max_gap * 0.999, t - self._last)       # slowly decaying worst gap between two commands
+            self.late += (t - self._last) > 3 * CMD_DT
+        self._last = t
         m = self.msg
         self.cmd.mode_pr, self.cmd.mode_machine = 0, m.mode_machine if m is not None else 0
         for i in range(N):

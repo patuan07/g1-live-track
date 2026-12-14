@@ -133,6 +133,7 @@ def main():
     ap.add_argument("--auto-end", type=float, default=None, help="seconds after start to end by itself (tests)")
     ap.add_argument("--ui", type=int, default=8080, help="control page on http://127.0.0.1:<port> (0 = off)")
     ap.add_argument("--view", action="store_true", help="simulator only: open a MuJoCo window that follows the robot")
+    ap.add_argument("--rec", default="", help="--real: record time, q, dq, gyro, target per tick to this .npy (for vibration analysis)")
     ap.add_argument("--out", default="")
     ap.add_argument("--log", default="", help="per-frame latency log (.npy)")
     a = ap.parse_args()
@@ -173,6 +174,8 @@ def main():
             be.open_view()
     rs = Resampler(live.push, lost=live.hold)
 
+    engaged = not a.real      # real: the stand is held open-loop (as tracker_deploy.py does before arming) until the first START
+    rec = []
     lat, rows, comp, tilt_max, fell = [], [], [], 0.0, None
     t0, first, started, t_start, ended, tick = time.time(), None, False, None, False, 0
     start_at, track_s = None, None      # START from the page: begin following at start_at (delay x), end track_s seconds later (y)
@@ -216,6 +219,8 @@ def main():
         if track_s and started and not ended and time.time() - t_start > track_s:
             c = "end"; print(f"\n[feeder] {track_s:g} s of tracking are over -> back to the standing pose", flush=True)
         if c == "start":
+            if not engaged:
+                be.seed_to(live, pol); live.tick(be.state()); engaged = True      # policy takes over from the held stand
             live.start(); started, ended, t_start = True, False, time.time(); print("\n[feeder] START", flush=True)
         elif c == "end":
             if start_at is not None:
@@ -230,9 +235,14 @@ def main():
             break
         st = be.state()
         t1 = time.perf_counter()
-        target = live.tick(st)
-        comp.append(time.perf_counter() - t1)
-        be.apply(target)
+        if engaged:
+            target = live.tick(st)
+            comp.append(time.perf_counter() - t1)
+            be.apply(target)
+        else:
+            target = STAND_Q
+        if a.real and a.rec:
+            rec.append(np.concatenate([[time.time()], st["q"], st["dq"], st["gyro"], target]))
         tilt, z, row = be.health()
         tilt_max = max(tilt_max, tilt)
         if fell is None and (tilt > 45 or z < 0.35):
@@ -248,6 +258,8 @@ def main():
                       ahead=live.n - 1 - live.k, cam_to_ref_ms=round(1e3 * float(np.mean([l[0] for l in lat[-30:]])) if lat else 0),
                       frames_in=rs.n_in, stats=str(live.stats))
         now = time.time()
+        if a.real:
+            status.update(cmd_hz=round(be.robot.sent / max(time.time() - t0, 1e-3)), writer_late=be.robot.late, writer_max_gap_ms=round(1e3 * be.robot.max_gap, 1))
         status["timer"] = (f"starts in {start_at - now:.1f} s" if start_at is not None else
                            f"tracking, {max(0.0, track_s - (now - t_start)):.1f} s left" if track_s and started and not ended else "")
         tick += 1
@@ -257,12 +269,14 @@ def main():
             started, ended, t_start, track_s = False, False, None, None   # page: hold the standing pose, ready for another START
             print("\n[feeder] standing; press START for another run, or quit", flush=True)
         time.sleep(max(0, t0 + tick / FPS - time.time()))
-    c = np.array(comp) * 1e3
+    c = np.array(comp or [0.0]) * 1e3
     print(f"\n[feeder] done. max tilt {tilt_max:.1f}, fell {'at %.1fs' % fell if fell is not None else 'no'}, {live.stats}")
     print(f"[feeder] policy tick: median {np.median(c):.1f} ms, p99 {np.percentile(c, 99):.1f} ms, max {c.max():.1f} ms (budget 20 ms)")
     if lat:
         L = np.array(lat)
         print(f"[feeder] camera->reference latency: median {1e3*np.median(L[:,0]):.0f} ms, p95 {1e3*np.percentile(L[:,0],95):.0f} ms")
+    if a.rec and rec:
+        np.save(a.rec, np.array(rec))
     if a.out and rows:
         np.save(a.out, np.array(rows))
     if a.log and lat:

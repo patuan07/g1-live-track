@@ -64,3 +64,8 @@ laptop speed, a real webcam and the real robot are untested.
 - GEM-X speed measured with the GPU shared (~6.5 fps); alone it should be faster, not yet measured.
 - No pelvis translation (no walking/squatting); after person-lost, chase on fast motion can stay in the blend for a while.
 - The PC pipeline holds the GPU (~5 GB) while running and takes the global heavy.sh lock, so no other heavy job can start.
+
+## Real-robot notes (2026-12-14)
+- After GO the stand is held open-loop (PD to the standing pose, like `tracker_deploy.py` before arming); the policy only takes over at the first START.
+- `--rec file.npy` (real): per 20 ms tick `[t, q(29), dq(29), gyro(3), target(29)]`, for analysing vibration. The page shows `cmd_hz` (should be ~500), `writer_late`, `writer_max_gap_ms` (command gaps > 6 ms).
+- DAMP = kp 0, kd 8 for 1 s (passive viscous damping, the same as tracker_deploy's `o`), then the process exits. It does not hold the pose.
