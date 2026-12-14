@@ -76,3 +76,7 @@ laptop speed, a real webcam and the real robot are untested.
 - **FREEZE**: while following, hold the current pose and ignore the stream. **RESUME**: follow again (0.5 s blend from the frozen pose).
 - `--lost-stand 0`: no return on a lost person, the last pose is held instead (and the chase resumes when the person is back).
 - Untested warning: in the PC sim with the live laptop camera the simulated robot tilted past 85 deg a second after START. Likely the first pose of whoever is in view (no calibration on a straight standing pose like PICO's `live`). Try every new set-up in the simulator with `--view` first.
+
+## ai mode
+GO releases Unitree's onboard controller (ai mode) itself, like the eval's `real_host.py`. Without that it keeps publishing its own `rt/lowcmd` (about 1 kHz, kp 0, kd 5) and fights ours: shaking/limp. The robot goes limp at that moment, so it must be on the gantry.
+`scripts/sniff.py` records every lowstate/lowcmd on the wire passively, to check who is publishing.

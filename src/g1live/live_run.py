@@ -40,6 +40,21 @@ class SimBackend:
         self.plant = pol.plant()
         self.kp, self.kd = self.plant.kp, self.plant.kd
 
+    def release_ai(self):
+        """Unitree's onboard controller (ai mode) publishes its own rt/lowcmd while it is active, and fights ours (the shaking).
+        As in the eval's real_host.py: release it before taking the joints. The robot goes limp for a moment: it must be supported."""
+        from unitree_sdk2py.comm.motion_switcher.motion_switcher_client import MotionSwitcherClient
+        msc = MotionSwitcherClient(); msc.SetTimeout(3.0); msc.Init()
+        for attempt in range(5):
+            code, data = msc.CheckMode()
+            if code == 0 and data is not None and not data.get("name"):
+                self.say("ai mode released" if attempt else "ai mode already released")
+                time.sleep(0.5)
+                return
+            self.say(f"releasing ai mode (robot goes limp), attempt {attempt + 1}")
+            msc.ReleaseMode(); time.sleep(1.0)
+        raise SystemExit("could not release ai mode; the robot was not commanded")
+
     def seed_to(self, live, pol):
         self.plant.reset(live.seed); pol.set_ref(live.seed); pol.reset(self.plant.state()); live._reset = True
 
@@ -90,9 +105,10 @@ class RealBackend:
 
     def go(self, cmds):
         """Nothing is sent until `go`; then the arms and legs ramp to the standing pose."""
-        self.say("robot state is coming in. Type `go` + Enter to take the robot's joints and ramp to the standing pose (3 s).")
+        self.say("robot state is coming in. Type `go` + Enter (or GO on the page): releases ai mode (robot goes limp, SUPPORT IT), takes the joints, ramps to the standing pose (3 s).")
         while cmds.get() != "go":
             pass
+        self.release_ai()
         q0 = self.state()["q"]
         self.robot.command = (q0, self.kp, self.kd)
         threading.Thread(target=self.robot.writer, daemon=True).start()
