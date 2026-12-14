@@ -183,7 +183,7 @@ def main():
             be.open_view()
     rs = Resampler(live.push, lost=live.hold)
 
-    engaged = not a.real      # real: the stand is held open-loop (as tracker_deploy.py does before arming) until the first START
+    engaged = True            # real: after GO the policy holds the stand itself (closed loop, as in the eval's `ready` state); START only begins following
     rec = []
     lat, rows, comp, tilt_max, fell = [], [], [], 0.0, None
     t0, first, started, t_start, ended, tick = time.time(), None, False, None, False, 0
