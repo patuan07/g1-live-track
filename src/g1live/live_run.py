@@ -162,6 +162,8 @@ def main():
         print(f"[feeder] control page: http://127.0.0.1:{a.ui}", flush=True)
     if a.real:
         be = RealBackend(a, kin, pol, plant)
+        if a.rec:
+            be.robot.hf = []
         live = Live(pol, kin, yaw=be.yaw())
         be.seed_to(live, pol)
         status["state"] = "press GO"
@@ -289,6 +291,8 @@ def main():
         print(f"[feeder] camera->reference latency: median {1e3*np.median(L[:,0]):.0f} ms, p95 {1e3*np.percentile(L[:,0],95):.0f} ms")
     if a.rec and rec:
         np.save(a.rec, np.array(rec))
+        if be.robot.hf:
+            np.save(a.rec.replace('.npy', '_500hz.npy'), np.array(be.robot.hf)); print(f'[feeder] saved {a.rec} and the 500 Hz {a.rec.replace(".npy", "_500hz.npy")}')
     if a.out and rows:
         np.save(a.out, np.array(rows))
     if a.log and lat:

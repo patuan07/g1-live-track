@@ -36,6 +36,7 @@ class Robot:
         self.watch_state, self.watch_loop, self.state_s, self.loop_s = watch_state, watch_loop, state_s, loop_s
         self.damp_why = None
         self.sent, self.late, self.max_gap, self._last = 0, 0, 0.0, None
+        self.hf, self._hf_msg = None, None      # opt-in 500 Hz recording: [t, q, dq, tau_est, cmd q] per new lowstate
         self.temperature, self.warned = 0.0, False
         self.cmd, self.crc = unitree_hg_msg_dds__LowCmd_(), CRC()
         self.sub = ChannelSubscriber("rt/lowstate", LowState_)
@@ -68,6 +69,10 @@ class Robot:
             self.max_gap = max(self.max_gap * 0.999, t - self._last)       # slowly decaying worst gap between two commands
             self.late += (t - self._last) > 3 * CMD_DT
         self._last = t
+        if self.hf is not None and self.msg is not self._hf_msg and self.msg is not None:
+            m = self.msg; self._hf_msg = m
+            self.hf.append(np.concatenate([[time.time()], [m.motor_state[i].q for i in range(N)], [m.motor_state[i].dq for i in range(N)],
+                                           [m.motor_state[i].tau_est for i in range(N)], np.asarray(q, float)]))
         m = self.msg
         self.cmd.mode_pr, self.cmd.mode_machine = 0, m.mode_machine if m is not None else 0
         for i in range(N):
