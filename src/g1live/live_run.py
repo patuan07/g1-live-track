@@ -40,21 +40,6 @@ class SimBackend:
         self.plant = pol.plant()
         self.kp, self.kd = self.plant.kp, self.plant.kd
 
-    def release_ai(self):
-        """Unitree's onboard controller (ai mode) publishes its own rt/lowcmd while it is active, and fights ours (the shaking).
-        As in the eval's real_host.py: release it before taking the joints. The robot goes limp for a moment: it must be supported."""
-        from unitree_sdk2py.comm.motion_switcher.motion_switcher_client import MotionSwitcherClient
-        msc = MotionSwitcherClient(); msc.SetTimeout(3.0); msc.Init()
-        for attempt in range(5):
-            code, data = msc.CheckMode()
-            if code == 0 and data is not None and not data.get("name"):
-                self.say("ai mode released" if attempt else "ai mode already released")
-                time.sleep(0.5)
-                return
-            self.say(f"releasing ai mode (robot goes limp), attempt {attempt + 1}")
-            msc.ReleaseMode(); time.sleep(1.0)
-        raise SystemExit("could not release ai mode; the robot was not commanded")
-
     def seed_to(self, live, pol):
         self.plant.reset(live.seed); pol.set_ref(live.seed); pol.reset(self.plant.state()); live._reset = True
 
@@ -119,6 +104,21 @@ class RealBackend:
             self.robot.command = (q0 * (1 - r) + STAND_Q * r, self.kp, self.kd)
             time.sleep(1.0 / FPS)
         self.say("standing. `start` begins following the camera.")
+
+    def release_ai(self):
+        """Unitree's onboard controller (ai mode) publishes its own rt/lowcmd while it is active, and fights ours (the shaking).
+        As in the eval's real_host.py: release it before taking the joints. The robot goes limp for a moment: it must be supported."""
+        from unitree_sdk2py.comm.motion_switcher.motion_switcher_client import MotionSwitcherClient
+        msc = MotionSwitcherClient(); msc.SetTimeout(3.0); msc.Init()
+        for attempt in range(5):
+            code, data = msc.CheckMode()
+            if code == 0 and data is not None and not data.get("name"):
+                self.say("ai mode released" if attempt else "ai mode already released")
+                time.sleep(0.5)
+                return
+            self.say(f"releasing ai mode (robot goes limp), attempt {attempt + 1}")
+            msc.ReleaseMode(); time.sleep(1.0)
+        raise SystemExit("could not release ai mode; the robot was not commanded")
 
     def seed_to(self, live, pol):
         pol.set_ref(live.seed); pol.reset(self.state()); live._reset = True
