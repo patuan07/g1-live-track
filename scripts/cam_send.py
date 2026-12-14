@@ -9,6 +9,7 @@ import argparse
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import cv2
@@ -17,6 +18,44 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from g1live import net  # noqa: E402
 
 ROT = {"cw": cv2.ROTATE_90_CLOCKWISE, "ccw": cv2.ROTATE_90_COUNTERCLOCKWISE, "180": cv2.ROTATE_180}
+
+
+def serve_preview(port, cond, slot):
+    """Local-only MJPEG preview of what is being sent (http://127.0.0.1:<port>/stream), encoded on its own so it works before the
+    PC is connected and never slows the sender. Refuses requests whose Host is not this machine (DNS rebinding)."""
+    ok_hosts = (f"127.0.0.1:{port}", f"localhost:{port}")
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.headers.get("Host") not in ok_hosts:
+                self.send_response(403); self.end_headers(); return
+            self.send_response(200)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=f")
+            self.end_headers()
+            last = 0
+            try:
+                while True:
+                    with cond:
+                        cond.wait_for(lambda: slot["seq"] != last, timeout=2)
+                        if slot["seq"] < 0:
+                            return
+                        f, last = slot["f"], slot["seq"]
+                    if f is None:
+                        continue
+                    ok, jpg = cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 70])
+                    b = jpg.tobytes()
+                    self.wfile.write(b"--f\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(b) + b + b"\r\n")
+                    time.sleep(1 / 15)                                  # preview at <= 15 fps
+            except (OSError, ValueError):
+                return
+
+    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
 def main():
@@ -30,6 +69,7 @@ def main():
     ap.add_argument("--quality", type=int, default=80, help="JPEG quality")
     ap.add_argument("--rotate", choices=list(ROT), default=None)
     ap.add_argument("--loop", action="store_true")
+    ap.add_argument("--preview", type=int, default=8081, help="local preview on http://127.0.0.1:<port>/stream, shown in the live_run page (0 = off)")
     a = ap.parse_args()
 
     if a.source:
@@ -64,6 +104,9 @@ def main():
             with cond:
                 slot.update(f=f, t=time.time(), seq=slot["seq"] + 1); cond.notify_all()
     threading.Thread(target=grab, daemon=True).start()
+    if a.preview:
+        serve_preview(a.preview, cond, slot)
+        print(f"preview (this machine only): http://127.0.0.1:{a.preview}/stream", flush=True)
 
     print(f"connecting to {a.host}:{a.port} ...", flush=True)
     sock = net.connect(a.host, a.port, wait=600)

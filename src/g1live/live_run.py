@@ -46,8 +46,21 @@ class SimBackend:
     def state(self):
         return self.plant.state()
 
+    def open_view(self):
+        """Optional MuJoCo window (simulator only), camera follows the torso. Call after seed_to (reset makes a new MjData)."""
+        import mujoco
+        import mujoco.viewer
+        self.viewer = mujoco.viewer.launch_passive(self.plant.m, self.plant.d)
+        self.viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+        self.viewer.cam.trackbodyid = self.plant.torso
+        self.viewer.cam.distance, self.viewer.cam.elevation, self.viewer.cam.azimuth = 3.0, -10, 150
+
+    viewer = None
+
     def apply(self, target):
         self.plant.step(target)
+        if self.viewer is not None and self.viewer.is_running():
+            self.viewer.sync()
 
     def health(self):
         d = self.plant.d
@@ -119,11 +132,14 @@ def main():
     ap.add_argument("--auto-start", type=float, default=None, help="seconds after the first frame to start by itself (tests)")
     ap.add_argument("--auto-end", type=float, default=None, help="seconds after start to end by itself (tests)")
     ap.add_argument("--ui", type=int, default=8080, help="control page on http://127.0.0.1:<port> (0 = off)")
+    ap.add_argument("--view", action="store_true", help="simulator only: open a MuJoCo window that follows the robot")
     ap.add_argument("--out", default="")
     ap.add_argument("--log", default="", help="per-frame latency log (.npy)")
     a = ap.parse_args()
     if a.real and not a.iface:
         ap.error("--real needs --iface")
+    if a.view and a.real:
+        ap.error("--view is for the simulator only")
 
     kin = Kinematics()
     pol = Heft() if a.policy == "heft" else Grit()
@@ -153,10 +169,13 @@ def main():
         be = SimBackend(pol)
         live = Live(pol, kin)
         be.seed_to(live, pol)
+        if a.view:
+            be.open_view()
     rs = Resampler(live.push, lost=live.hold)
 
     lat, rows, comp, tilt_max, fell = [], [], [], 0.0, None
     t0, first, started, t_start, ended, tick = time.time(), None, False, None, False, 0
+    start_at, track_s = None, None      # START from the page: begin following at start_at (delay x), end track_s seconds later (y)
     while True:
         while True:
             try:
@@ -177,16 +196,36 @@ def main():
             c = cmds.get_nowait()
         except queue.Empty:
             c = ""
+        arg = c.split()
+        c, arg = (arg[0] if arg else ""), arg[1:]
+        if c == "start" and live.state in ("idle", "standing") and not started and start_at is None:
+            delay = float(arg[0]) if arg else 0.0
+            track_s = float(arg[1]) if len(arg) > 1 else None
+            start_at = time.time() + delay
+            print(f"\n[feeder] START in {delay:g} s" + (f", then tracking for {track_s:g} s" if track_s else ""), flush=True)
+            c = ""
+        elif c == "start":
+            print("\n[feeder] START ignored (already started / not standing)", flush=True)
+            c = ""
+        if start_at is not None and time.time() >= start_at:
+            start_at, c = None, "start"
         if a.auto_start is not None and first and not started and time.time() - first > a.auto_start:
             c = "start"
         if a.auto_end is not None and started and not ended and time.time() - t_start > a.auto_end:
             c = "end"
+        if track_s and started and not ended and time.time() - t_start > track_s:
+            c = "end"; print(f"\n[feeder] {track_s:g} s of tracking are over -> back to the standing pose", flush=True)
         if c == "start":
-            live.start(); started, t_start = True, time.time(); print("\n[feeder] START", flush=True)
+            live.start(); started, ended, t_start = True, False, time.time(); print("\n[feeder] START", flush=True)
         elif c == "end":
-            live.end(); ended = True; print("\n[feeder] END", flush=True)
-        elif c == "o" and a.real:
-            be.robot.damp("`o` -> damping"); status["state"] = "DAMPED"
+            if start_at is not None:
+                start_at = None; print("\n[feeder] pending START cancelled", flush=True)
+            if started and not ended:
+                live.end(); ended = True; print("\n[feeder] END", flush=True)
+        elif c == "o":
+            start_at = None
+            if a.real:
+                be.robot.damp("`o` -> damping"); status["state"] = "DAMPED"
         elif c == "quit":
             break
         st = be.state()
@@ -208,9 +247,15 @@ def main():
         status.update(state=live.state, tilt=round(tilt, 1), tick_ms=round(1e3 * np.mean(comp[-FPS:]), 1),
                       ahead=live.n - 1 - live.k, cam_to_ref_ms=round(1e3 * float(np.mean([l[0] for l in lat[-30:]])) if lat else 0),
                       frames_in=rs.n_in, stats=str(live.stats))
+        now = time.time()
+        status["timer"] = (f"starts in {start_at - now:.1f} s" if start_at is not None else
+                           f"tracking, {max(0.0, track_s - (now - t_start)):.1f} s left" if track_s and started and not ended else "")
         tick += 1
         if live.state == "standing" and ended:
-            break
+            if a.auto_end is not None or not a.ui:
+                break                                   # scripted / terminal-only run: finish as before
+            started, ended, t_start, track_s = False, False, None, None   # page: hold the standing pose, ready for another START
+            print("\n[feeder] standing; press START for another run, or quit", flush=True)
         time.sleep(max(0, t0 + tick / FPS - time.time()))
     c = np.array(comp) * 1e3
     print(f"\n[feeder] done. max tilt {tilt_max:.1f}, fell {'at %.1fs' % fell if fell is not None else 'no'}, {live.stats}")

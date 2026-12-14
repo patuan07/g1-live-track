@@ -30,6 +30,11 @@ uv pip install unitree_sdk2py   # only for --real (or the Unitree repo's install
 .venv/bin/python scripts/cam_send.py --host lab008-yam --cam 0 --size 640x480 --fps 30     # --rotate cw|ccw|180 if sideways
 ```
 Open **http://127.0.0.1:8080** in the laptop's browser: buttons GO (real only), START, END, DAMP, quit, plus live status (state, tilt, tick ms, latency). Typing `start`/`end`/`quit` in terminal A also works. `--ui 0` turns the page off, `--ui <port>` changes the port.
+The page also shows the camera preview (served by `cam_send.py` on 127.0.0.1:8081, this machine only; `--preview 0` turns it off).
+START uses the two boxes on the page: **x** = seconds of delay before it begins following (time to get in frame), **y** = seconds of tracking
+(counted from when following begins, blend-in included); after y s it blends back to the standing pose (2 s) and HOLDS it (it no longer exits/damps by
+itself; press START again for another run, `quit` to leave). END cancels a pending start; DAMP (`o`) cancels it and damps the real robot.
+Simulator only: add `--view` to `live_run` to open a MuJoCo window that follows the simulated G1 (refused with `--real`).
 Check the printout: `tick` must stay well under 20 ms (the PC does ~1 ms for HEFT; laptop number unknown), `cam->ref` ~215 ms on the PC.
 
 ## 4. Real robot (ONLY the operator at the robot; needs an explicit OK first)
