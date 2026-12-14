@@ -71,7 +71,10 @@ class SimBackend:
 class RealBackend:
     def __init__(self, a, kin, pol, plant):
         from .robot import Robot, say
-        self.say, self.kin, self.kp, self.kd = say, kin, plant.kp, plant.kd
+        self.say, self.kin = say, kin
+        self.kp, self.kd = np.asarray(plant.kp, float) * a.kp_scale, np.asarray(plant.kd, float) * a.kd_scale
+        if (a.kp_scale, a.kd_scale) != (1.0, 1.0):
+            say(f"[gains] kp x{a.kp_scale:g}, kd x{a.kd_scale:g} (the policy was trained with x1)")
         self.robot = Robot(a.iface, a.watch_state, a.watch_loop)
         end = time.monotonic() + 15
         while self.robot.msg is None:
@@ -135,6 +138,8 @@ def main():
     ap.add_argument("--view", action="store_true", help="simulator only: open a MuJoCo window that follows the robot")
     ap.add_argument("--lost-stand", type=float, default=2.0, metavar="S",
                     help="while following: no person for S seconds -> blend back to the default standing pose (0 = off, hold the last pose instead)")
+    ap.add_argument("--kp-scale", type=float, default=1.0, help="--real: multiply the policy's kp by this (default 1 = the authors' gains)")
+    ap.add_argument("--kd-scale", type=float, default=1.0, help="--real: multiply the policy's kd by this (default 1)")
     ap.add_argument("--rec", default="", help="--real: record time, q, dq, gyro, target per tick to this .npy (for vibration analysis)")
     ap.add_argument("--out", default="")
     ap.add_argument("--log", default="", help="per-frame latency log (.npy)")
