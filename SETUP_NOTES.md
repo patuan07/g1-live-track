@@ -66,10 +66,10 @@ Status words: **fixed** = worked after the change, **open** = not solved, **unco
 - **`END` used to exit the feeder, which then damped the real robot** (limp from standing). Now it blends to the standing pose and keeps holding it;
   only `quit` / `DAMP` / Ctrl-C damp. (fixed)
 - **DAMP = kp 0, kd 8 for 1 s, then the process exits.** It is a drop, not a hold. After it, restart the feeder. `FREEZE` is the soft stop.
-- **Shaking right after GO on the real robot.** We checked and ruled out: joint order (policy order == Unitree motor order), the gains (the authors'
+- **Shaking right after GO on the real robot (root cause: ai mode was not released).** We checked and ruled out: joint order (policy order == Unitree motor order), the gains (the authors'
   values), and Python writer timing (500 Hz loop, p99 3.3 ms, max 4 ms). The cause found afterwards (commit `e0c8525`): Unitree's onboard controller
   ("ai mode") keeps publishing its own `rt/lowcmd` (~1 kHz) and fights ours. GO now releases it first. The robot goes limp at that moment, so it
-  **must be supported (gantry)**. (unconfirmed on hardware at the time of writing)
+  **must be supported (gantry)**. **Confirmed on the robot: with ai mode released the shaking is gone.** The cause was simply that ai mode had not been disabled, so two controllers were commanding the same motors. (fixed)
 - Diagnosis tools: `--rec file.npy` (per-tick state/targets), `--kp-scale` / `--kd-scale`, `scripts/sniff.py` (who is publishing `rt/lowcmd`).
 
 ## 6. Control page (`http://127.0.0.1:8080`) and preview (`:8081`)
@@ -83,5 +83,5 @@ Status words: **fixed** = worked after the change, **open** = not solved, **unco
 - Several sessions (laptop and PC) push to `main`. `git pull` before editing.
 
 ## 8. Still open / untested
-Real-robot run end to end; the ai-mode release on hardware; why the sim falls on live camera input; RealSense; direct (non-relayed) Tailscale path;
+Following the camera on the real robot end to end (GO and the stand are confirmed steady; tracking runs are not yet written up); why the sim falls on live camera input; RealSense; direct (non-relayed) Tailscale path;
 GRIT on the laptop (only HEFT was timed).
