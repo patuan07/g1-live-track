@@ -8,14 +8,19 @@ PAGE = """<!doctype html><meta charset=utf-8><title>g1-live</title>
 #go{background:#e8f0ff}#start{background:#d8f5d8}#end{background:#fff1c9}#o{background:#ff5252;color:#fff;font-weight:bold}
 #st{font:16px monospace;white-space:pre;background:#f4f4f4;padding:12px;border-radius:8px;margin-top:16px}#big{font-size:34px;font-weight:bold}</style>
 <div id=big>...</div>
-<div id=cam style="margin:10px 0"><img id=camimg src="http://127.0.0.1:__CAM__/stream" style="max-width:100%;border-radius:8px;background:#222;min-height:60px" alt="camera preview: start cam_send.py to see it"></div>
+<div id=cam style="margin:10px 0"><img id=camimg style="max-width:100%;border-radius:8px;background:#222;display:none">
+<div id=camst style="font:15px sans-serif;color:#888;padding:14px;background:#f4f4f4;border-radius:8px">camera preview: waiting for cam_send.py ...</div></div>
 <div style="margin:6px 0;font-size:18px"><label>Start delay x <input id=dx type=number min=0 max=60 step=1 value=5 style="width:70px;font-size:18px"> s</label>
 &nbsp;&nbsp;<label>Track for y <input id=dy type=number min=1 max=600 step=1 value=20 style="width:70px;font-size:18px"> s</label>
 &nbsp;<small>then it returns to the standing pose and holds it</small></div>
 <div><button id=go onclick="c('go')">GO (real: take joints, stand)</button><button id=start onclick="c('start&x='+dx.value+'&y='+dy.value)">START</button>
 <button id=end onclick="c('end')">END</button><button onclick="c('freeze')">FREEZE</button><button onclick="c('resume')">RESUME</button><button id=o onclick="c('o')">DAMP</button><button onclick="c('quit')">quit</button></div>
 <div id=st></div>
-<script>function c(x){fetch('/cmd?c='+x,{method:'POST'})}
+<script>(function loop(){const t=new Image(),ci=document.getElementById('camimg'),cs=document.getElementById('camst');
+t.onload=()=>{ci.src=t.src;ci.style.display='';cs.style.display='none';setTimeout(loop,90)};
+t.onerror=()=>{ci.style.display='none';cs.style.display='';setTimeout(loop,700)};
+t.src='http://127.0.0.1:__CAM__/frame.jpg?'+Date.now()})()
+function c(x){fetch('/cmd?c='+x,{method:'POST'})}
 setInterval(async()=>{try{const s=await (await fetch('/status')).json();
 document.getElementById('big').textContent=s.mode+' | '+s.state+(s.timer?' | '+s.timer:'');
 document.getElementById('st').textContent=Object.entries(s).map(([k,v])=>k.padEnd(14)+v).join('\\n')}catch(e){document.getElementById('big').textContent='feeder not running'}},300)</script>"""

@@ -1,5 +1,7 @@
 # Laptop + PC live demo (camera -> GEM-X -> retarget -> HEFT/GRIT -> G1)
 
+> First bring-up on a new laptop: read **SETUP_NOTES.md** (what went wrong and how it was fixed: venv/Python, cyclonedds, CRC library, NIC address, latency, camera).
+
 ```
 laptop webcam --cam_send.py--> PC :5600  gemx_worker (GPU) --> retarget_worker (CPU) --> PC :5602
                                                                                           |
@@ -66,7 +68,7 @@ laptop speed, a real webcam and the real robot are untested.
 - The PC pipeline holds the GPU (~5 GB) while running and takes the global heavy.sh lock, so no other heavy job can start.
 
 ## Real-robot notes (2026-12-14)
-- After GO the stand is held open-loop (PD to the standing pose, like `tracker_deploy.py` before arming); the policy only takes over at the first START.
+- After GO the policy holds the stand itself (closed loop, as in the eval's ready state); START only begins following. (An earlier version held it open-loop; reverted in 0cbc6cc.)
 - `--rec file.npy` (real): per 20 ms tick `[t, q(29), dq(29), gyro(3), target(29)]`, for analysing vibration. The page shows `cmd_hz` (should be ~500), `writer_late`, `writer_max_gap_ms` (command gaps > 6 ms).
 - DAMP = kp 0, kd 8 for 1 s (passive viscous damping, the same as tracker_deploy's `o`), then the process exits. It does not hold the pose.
 

@@ -32,6 +32,17 @@ def serve_preview(port, cond, slot):
         def do_GET(self):
             if self.headers.get("Host") not in ok_hosts:
                 self.send_response(403); self.end_headers(); return
+            if self.path.split("?")[0] == "/frame.jpg":           # one frame: the page polls this, so it survives a restart of this script
+                with cond:
+                    cond.wait_for(lambda: slot["f"] is not None or slot["seq"] < 0, timeout=2)
+                    f = slot["f"]
+                if f is None:
+                    self.send_response(503); self.end_headers(); return
+                b = cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 70])[1].tobytes()
+                self.send_response(200)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Type", "image/jpeg"); self.send_header("Content-Length", str(len(b)))
+                self.end_headers(); self.wfile.write(b); return
             self.send_response(200)
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=f")
