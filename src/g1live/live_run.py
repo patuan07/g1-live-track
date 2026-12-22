@@ -156,6 +156,7 @@ def main():
                     help="while following: no person for S seconds -> blend back to the default standing pose (0 = off, hold the last pose instead)")
     ap.add_argument("--kp-scale", type=float, default=1.0, help="--real: multiply the policy's kp by this (default 1 = the authors' gains)")
     ap.add_argument("--kd-scale", type=float, default=1.0, help="--real: multiply the policy's kd by this (default 1)")
+    ap.add_argument("--refrec", default="", help="record every reference frame from the PC (jp, rp, rq) and the per-tick target to this .npz (works in the simulator)")
     ap.add_argument("--rec", default="", help="--real: record time, q, dq, gyro, target per tick to this .npy (for vibration analysis)")
     ap.add_argument("--out", default="")
     ap.add_argument("--log", default="", help="per-frame latency log (.npy)")
@@ -201,6 +202,15 @@ def main():
 
     engaged = True            # real: after GO the policy holds the stand itself (closed loop, as in the eval's `ready` state); START only begins following
     rec = []
+    rr_ref, rr_tick = [], []
+    if a.refrec or a.log:
+        import atexit
+        def _save_rec():                                   # also runs on Ctrl-C / an exception, so a run is never lost
+            if a.refrec and rr_ref:
+                np.savez(a.refrec, ref=np.array(rr_ref), tick=np.array(rr_tick)); print(f"\n[feeder] saved {a.refrec}", flush=True)
+            if a.log and lat:
+                np.save(a.log, np.array(lat))
+        atexit.register(_save_rec)
     lat, rows, comp, tilt_max, fell = [], [], [], 0.0, None
     t0, first, started, t_start, ended, tick = time.time(), None, False, None, False, 0
     frozen, last_ok = False, time.time()
@@ -220,6 +230,8 @@ def main():
             if h["ok"]:
                 jp, rp, rq = net.unpack(pay, 29, 3, 4)
                 lat.append((t_arr - h["t_cap"], h["gem_ms"], h["rt_ms"]))
+                if a.refrec:
+                    rr_ref.append(np.concatenate([[t_arr, h["t_cap"], float(started and not ended)], jp, rp, rq]))
                 last_ok = time.time()
                 if not frozen:
                     rs.feed(h["t_cap"], jp, rp, rq)
@@ -287,6 +299,8 @@ def main():
         if a.real and a.rec:
             rec.append(np.concatenate([[time.time()], st["q"], st["dq"], st["gyro"], target]))
         tilt, z, row = be.health()
+        if a.refrec:
+            rr_tick.append(np.concatenate([[time.time(), float(started and not ended), tilt], target]))
         tilt_max = max(tilt_max, tilt)
         if fell is None and (tilt > 45 or z < 0.35):
             fell = tick / FPS
@@ -324,8 +338,6 @@ def main():
             np.save(a.rec.replace('.npy', '_500hz.npy'), np.array(be.robot.hf)); print(f'[feeder] saved {a.rec} and the 500 Hz {a.rec.replace(".npy", "_500hz.npy")}')
     if a.out and rows:
         np.save(a.out, np.array(rows))
-    if a.log and lat:
-        np.save(a.log, np.array(lat))
     if a.real:
         be.robot.damp("quit -> damping")
         time.sleep(1.5)
