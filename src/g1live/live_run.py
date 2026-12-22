@@ -214,6 +214,8 @@ def main():
             if m is None:
                 print("\n[feeder] link closed", flush=True); live.end(); ended = True; continue
             t_arr, h, pay = m
+            if "ctl" in h:                                   # controller command from the PICO worker = the same as the page / terminal
+                cmds.put(h["ctl"]); continue
             first = first or t_arr
             if h["ok"]:
                 jp, rp, rq = net.unpack(pay, 29, 3, 4)
@@ -229,6 +231,8 @@ def main():
             c = ""
         arg = c.split()
         c, arg = (arg[0] if arg else ""), arg[1:]
+        if c == "toggle":                                    # PICO A+B: start when not following, end when following
+            c = "end" if started and not ended else "start"
         if c == "start" and live.state in ("idle", "standing") and not started and start_at is None:
             delay = float(arg[0]) if arg else 0.0
             track_s = float(arg[1]) if len(arg) > 1 else None
@@ -249,6 +253,10 @@ def main():
         if track_s and started and not ended and time.time() - t_start > track_s:
             c = "end"; print(f"\n[feeder] {track_s:g} s of tracking are over -> back to the standing pose", flush=True)
         if c == "start":
+            try:
+                net.send(sock, {"ctl": "calibrate"})         # PICO worker: calibrate on the pose held now (camera path ignores it)
+            except OSError:
+                pass
             if not engaged:
                 be.seed_to(live, pol); live.tick(be.state()); engaged = True      # policy takes over from the held stand
             live.start(); started, ended, t_start = True, False, time.time(); print("\n[feeder] START", flush=True)

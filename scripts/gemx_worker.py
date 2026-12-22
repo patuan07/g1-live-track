@@ -88,6 +88,12 @@ def file_source(path, fps, slot, loop):
     threading.Thread(target=run, daemon=True).start()
 
 
+def save_dump(a, dumped):
+    if a.dump and dumped:
+        np.savez(f"{a.dump}/dump.npz", n=[d[0] for d in dumped], t=[d[1] for d in dumped], ident=[d[2] for d in dumped], scale=[d[3] for d in dumped],
+                 orient=[d[4] for d in dumped], pose=[d[5] for d in dumped])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--listen", type=int, default=5600, help="port the laptop's cam_send.py connects to")
@@ -100,6 +106,7 @@ def main():
     ap.add_argument("--lost-frames", type=int, default=20)
     ap.add_argument("--resume-frames", type=int, default=5)
     ap.add_argument("--max-frames", type=int, default=0)
+    ap.add_argument("--dump", default=None, help="debug: save every processed frame (jpg) and its raw SOMA output (dump.npz on exit) into this folder")
     a = ap.parse_args()
 
     import webcam_stream as ws                                   # SONIC repo (GemWebcamStreamer), on PYTHONPATH
@@ -116,6 +123,9 @@ def main():
     print(f"[gemx] retarget worker connected ({a.retarget})", flush=True)
 
     live, good, bad, n, t_rate, ms = False, 0, 0, 0, time.time(), []
+    dumped = []
+    if a.dump:
+        os.makedirs(a.dump, exist_ok=True)
     while True:
         item = slot.get()
         if item is None:
@@ -147,6 +157,10 @@ def main():
             if not live:
                 soma = None
         gem_ms = (time.time() - t) * 1e3
+        if a.dump:
+            cv2.imwrite(f"{a.dump}/{n:06d}.jpg", frame)
+            if soma is not None:
+                dumped.append((n, t_cap, *(soma[k].numpy().ravel() for k in ("identity_coeffs", "scale_params", "global_orient", "body_pose"))))
         if soma is not None:
             payload = net.pack(soma["identity_coeffs"].numpy(), soma["scale_params"].numpy(),
                                soma["global_orient"].numpy(), soma["body_pose"].numpy())
@@ -165,6 +179,7 @@ def main():
         if a.max_frames and n >= a.max_frames:
             break
     out.close()
+    save_dump(a, dumped)
     print(f"\n[gemx] done, {n} frames", flush=True)
     os._exit(0)
 
