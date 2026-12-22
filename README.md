@@ -52,4 +52,5 @@ Measured on 110 frames (`scripts/profile_retarget.py`), CPU: default 35.6 ms/fra
 | `--no-post` (skip feet stabilizer) | 24.5 | 0.004 / 0.026 |
 | `--ik-iters 8 --no-post` | 11.6 | 0.010 / 0.039 |
 | `--ik-iters 5 --no-post` | 9.2 | 0.013 / 0.052 |
+Recommended (feet stabilizer stays ON, because without it the feet can float):  `ARM_BRANCH=1 RETARGET_ARGS="--ik-iters 8" scripts/pc_pipeline.sh --trt --det-every 5`  (`--ik-iters 8` with the stabilizer was not measured separately; expect ~20 ms).
 Cost: fewer iterations = less converged IK on fast moves; `--no-post` = no feet stabilizing in the retargeter (the joint-limit clamp stays; live_run's floor handling is separate).
