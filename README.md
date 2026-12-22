@@ -43,3 +43,13 @@ Measured on 120 camera frames, free GPU: 60.5 ms/frame baseline -> 14.3 ms with 
 - `--trt`: ViTPose via ONNX Runtime TensorRT provider, fp16 (first start builds an engine, cached in `~/.cache/g1live_trt`). Needs the extracted TensorRT libs (`TRT_LIB`).
 - `--det-every N`: person detector only every N frames, box reused in between (cost: crop lags if you move across the picture).
 Example:  `scripts/pc_pipeline.sh --trt --det-every 5`      Profile: `scripts/profile_gemx.py DIR [--trt] [--det-every N]`
+
+## Faster retargeter (opt-in flags of `retarget_worker.py`; `RETARGET_ARGS="--ik-iters 8 --no-post" scripts/pc_pipeline.sh ...`)
+Measured on 110 frames (`scripts/profile_retarget.py`), CPU: default 35.6 ms/frame (24 IK iterations + feet stabilizer).
+| setting | ms/frame | joint diff vs default (mean / p95) |
+|---|---|---|
+| `--ik-iters 5` | 20.4 | 0.008 / 0.046 rad |
+| `--no-post` (skip feet stabilizer) | 24.5 | 0.004 / 0.026 |
+| `--ik-iters 8 --no-post` | 11.6 | 0.010 / 0.039 |
+| `--ik-iters 5 --no-post` | 9.2 | 0.013 / 0.052 |
+Cost: fewer iterations = less converged IK on fast moves; `--no-post` = no feet stabilizing in the retargeter (the joint-limit clamp stays; live_run's floor handling is separate).

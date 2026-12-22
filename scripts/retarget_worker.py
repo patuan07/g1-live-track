@@ -23,6 +23,8 @@ def main():
     ap.add_argument("--ref-port", type=int, default=5602)
     ap.add_argument("--backlog", type=int, default=3, help="frames allowed to wait before the oldest are dropped")
     ap.add_argument("--arm-branch", action="store_true", help="opt-in: pick the in-range shoulder joint triple (same arm rotation) nearest the previous frame")
+    ap.add_argument("--ik-iters", type=int, default=0, metavar="N", help="opt-in: IK iterations per frame (default: the retargeter's 24; warm-started, so ~5 is close)")
+    ap.add_argument("--no-post", action="store_true", help="opt-in: skip the retargeter's feet stabilizer (~11 ms/frame; the joint-limit clamp stays)")
     a = ap.parse_args()
 
     q, cond = collections.deque(), threading.Condition()
@@ -67,6 +69,11 @@ def main():
                 rt = LiveRetarget(ident.reshape(1, -1), scale.reshape(1, -1), arm_branch=a.arm_branch)
                 print("[retarget] body shape taken from the first frame", flush=True)
             jp, rp, rq = rt.step(go, bp, None)
+            if rt.frame == rt.n_warm + 1:                 # the warm-up always runs with the full settings
+                if a.ik_iters:
+                    rt.pipe.ik_iterations = a.ik_iters
+                if a.no_post:
+                    rt.pipe.post_processing_enabled = False
             out.update(ok=True, rt_ms=round((time.time() - t) * 1e3, 1))
             pay = net.pack(jp, rp, rq)
             ms.append(out["rt_ms"])

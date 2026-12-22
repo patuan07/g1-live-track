@@ -4,7 +4,7 @@ import argparse, glob, os, time
 import cv2, numpy as np, torch
 ap = argparse.ArgumentParser(); ap.add_argument("dir"); ap.add_argument("--n", type=int, default=120); ap.add_argument("--window", type=int, default=30)
 ap.add_argument("--save", default="")
-ap.add_argument("--det-every", type=int, default=1); ap.add_argument("--trt", action="store_true")
+ap.add_argument("--save-full", default=""); ap.add_argument("--det-every", type=int, default=1); ap.add_argument("--trt", action="store_true")
 a = ap.parse_args()
 if a.trt and "TensorRT-extract" not in os.environ.get("LD_LIBRARY_PATH", ""):
     import sys
@@ -24,7 +24,7 @@ S.detect_bbox = _sometimes
 print("backends:", S.vitpose_backend, S.denoiser_backend, flush=True)
 files = sorted(glob.glob(a.dir + "/*.jpg"))[:a.n]
 T = {k: [] for k in ("yolox", "vitpose", "denoiser", "decode", "total")}
-out = []
+out, full = [], []
 def sync(): torch.cuda.synchronize()
 for i, f in enumerate(files):
     fr = cv2.imread(f); H, W = fr.shape[:2]; rgb = fr[..., ::-1].copy()
@@ -42,5 +42,7 @@ for i, f in enumerate(files):
     if i >= 10:
         for k, v in zip(T, (t1 - t0, t2 - t1, t3 - t2, t4 - t3, t4 - t0)): T[k].append(v * 1e3)
     out.append(np.concatenate([d["global_orient"][0, -1].cpu().numpy().ravel(), d["body_pose"][0, -1].cpu().numpy().ravel()]))
+    full.append([d[k][0, -1].cpu().numpy().ravel() for k in ("identity_coeffs", "scale_params", "global_orient", "body_pose")])
 print(f"window={a.window} frames={len(T['total'])}  median ms:", {k: round(float(np.median(v)), 1) for k, v in T.items()})
 if a.save: np.save(a.save, np.array(out))
+if a.save_full: np.savez(a.save_full, ident=[f[0] for f in full], scale=[f[1] for f in full], go=[f[2] for f in full], bp=[f[3] for f in full])
