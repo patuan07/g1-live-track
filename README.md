@@ -37,3 +37,9 @@ The IK can leave a shoulder on an equivalent joint triple near roll ~ pi/2 (pitc
 Camera chain (PC):  `ARM_BRANCH=1 scripts/pc_pipeline.sh`   or by hand:  `CUDA_VISIBLE_DEVICES="" PYTHONPATH=src <soma venv>/bin/python scripts/retarget_worker.py --arm-branch`
 Debug: `live_run --refrec F.npz` records the reference stream + per-tick targets; `scripts/ref_replay.py F.npz [--arm-branch]` replays it on :5602.
 `gemx_worker.py --dump DIR` saves every processed frame (jpg) and its SOMA output.
+
+## Faster GEM-X (opt-in flags of `gemx_worker.py`, off by default; `pc_pipeline.sh` passes extra arguments on)
+Measured on 120 camera frames, free GPU: 60.5 ms/frame baseline -> 14.3 ms with both flags. Pose difference vs baseline 0.005 rad mean.
+- `--trt`: ViTPose via ONNX Runtime TensorRT provider, fp16 (first start builds an engine, cached in `~/.cache/g1live_trt`). Needs the extracted TensorRT libs (`TRT_LIB`).
+- `--det-every N`: person detector only every N frames, box reused in between (cost: crop lags if you move across the picture).
+Example:  `scripts/pc_pipeline.sh --trt --det-every 5`      Profile: `scripts/profile_gemx.py DIR [--trt] [--det-every N]`

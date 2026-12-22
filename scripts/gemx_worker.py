@@ -106,12 +106,36 @@ def main():
     ap.add_argument("--lost-frames", type=int, default=20)
     ap.add_argument("--resume-frames", type=int, default=5)
     ap.add_argument("--max-frames", type=int, default=0)
+    ap.add_argument("--det-every", type=int, default=1, metavar="N",
+                    help="opt-in: run the person detector (YOLOX, ~20 ms) only every N frames and reuse its box in between "
+                         "(cost: the crop lags by up to N-1 frames if you move across the picture)")
+    ap.add_argument("--trt", action="store_true",
+                    help="opt-in: ViTPose through ONNX Runtime's TensorRT provider, fp16 (~4 ms instead of ~16 ms per pass; heatmaps differ ~0.6%%; "
+                         "first start builds an engine, cached in $GEMX_TRT_CACHE or ~/.cache/g1live_trt)")
     ap.add_argument("--dump", default=None, help="debug: save every processed frame (jpg) and its raw SOMA output (dump.npz on exit) into this folder")
     a = ap.parse_args()
 
     import webcam_stream as ws                                   # SONIC repo (GemWebcamStreamer), on PYTHONPATH
     streamer = ws.GemWebcamStreamer(os.environ["GEMX_ROOT"], window=a.window, no_imgfeat=True)
     streamer._ensure_decoder()
+    if a.trt:
+        import onnxruntime as ort
+        from pathlib import Path
+        cache = os.environ.get("GEMX_TRT_CACHE", os.path.expanduser("~/.cache/g1live_trt")); os.makedirs(cache, exist_ok=True)
+        r = streamer.vitpose_runner
+        r.sess = ort.InferenceSession(str(Path("inputs/onnx/vitpose.onnx").resolve()), providers=[
+            ("TensorrtExecutionProvider", {"trt_fp16_enable": True, "trt_engine_cache_enable": True, "trt_engine_cache_path": cache}),
+            "CUDAExecutionProvider", "CPUExecutionProvider"])
+        print(f"[gemx] ViTPose providers: {r.sess.get_providers()}", flush=True)
+    if a.det_every > 1:
+        detect, state = streamer.detect_bbox, {"n": 0, "box": None}
+
+        def detect_sometimes(frame, W, H):
+            if state["box"] is None or state["n"] % a.det_every == 0:
+                state["box"] = detect(frame, W, H)
+            state["n"] += 1
+            return state["box"]
+        streamer.detect_bbox = detect_sometimes
 
     slot = Latest()
     if a.source:
