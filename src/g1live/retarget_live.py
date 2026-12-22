@@ -31,6 +31,7 @@ from soma_retargeter.assets.csv import UnitreeG129DOF_CSVConfig  # noqa: E402
 from soma_retargeter.pipelines import newton_pipeline as npl  # noqa: E402
 from soma_retargeter.pipelines.feet_stabilizer import FeetStabilizer  # noqa: E402
 from g1live.arm_branch import pick_arm_branch  # noqa: E402
+from g1live.arm_seed import arm_seed, LIM  # noqa: E402
 from soma_retargeter.pipelines.joint_limit_clamper import JointLimitClamper  # noqa: E402
 import soma_retargeter.utils.newton_utils as newton_utils  # noqa: E402
 
@@ -50,8 +51,12 @@ _CFG = UnitreeG129DOF_CSVConfig()
 
 
 class LiveRetarget:
-    def __init__(self, identity_coeffs, scale_params, fps=30.0, arm_branch=False, recover=True):
+    def __init__(self, identity_coeffs, scale_params, fps=30.0, arm_branch=False, recover=True, smooth=0.5, arm_check=0.6):
+        """smooth: weight of the IK's pull toward the previous frame once warmed up (the soma-retargeter's own default is 5.5);
+        arm_check: re-solve a frame from the closed-form arm pose when an arm joint differs from it by more than this many rad (0 = off).
+        Both exist because the warm-started IK stays in a wrong arm branch otherwise (README, "Arm check")."""
         self.fps = fps
+        self.smooth_w, self.arm_check, self.n_checked, self._check_ok = smooth, arm_check, 0, None
         self.arm_branch, self.prev_jp = arm_branch, None
         self.recover, self.n_recovered = recover, 0
         self.identity = torch.as_tensor(identity_coeffs)
@@ -95,6 +100,10 @@ class LiveRetarget:
             self.pos_o[i].set_target_position(0, wp.vec3(*t[0:3]))
             self.rot_o[i].set_target_rotation(0, wp.quat(*t[3:7]))
         self.solver.step(self.q, self.q, iterations=p.ik_iterations)
+        return self._post(tg)
+
+    def _post(self, tg):
+        p = self.pipe
         if p.post_processing_enabled:
             p.feet_stabilizer.reset_state(self.q)
             self.feet_tx[0] = np.asarray(tg[p.feet_effector_indices])
@@ -118,13 +127,20 @@ class LiveRetarget:
             for f in range(self.n_warm):
                 self._solve(self.targets[f], f)
             self.started, self.frame = True, self.n_warm
+            self.started_live = False
             self.q0 = wp.clone(self.q)                        # the settled start pose: where a stuck solve is restarted from
             tg = self.targets[self.n_warm]
         else:
             self.pipe.clear()
             self.pipe.initialization_pose_saved = self.pipe.initialization_pose
             tg = self._targets_of(buf)
+            if not self.started_live:                         # warm-up and frame 0 ran with the full smoothing; from the next frame on use ours
+                self.started_live = True
+                if self.smooth_w is not None:
+                    self.smooth.set_weight(self.smooth_w)
         row = self._solve(tg, self.frame)
+        if self.started_live and self.arm_check > 0:
+            row = self._arm_check(tg, row)
         jp, pos, q = self._convert(row)
         if self.recover and self._stuck(jp):                  # warm-started IK fell into a bad arm solution (shoulder/elbow pinned at
             wp.copy(self.q, self.q0)                          # a limit for good): solve this frame again from the start pose
@@ -135,6 +151,30 @@ class LiveRetarget:
         if self.arm_branch:
             jp = self._arm_branch(jp)
         return jp, pos, q
+
+    def _arm_check(self, tg, row):
+        """Closed-form arm pose from the targets; if the IK's arm joints are far from it, the warm start is in a wrong branch:
+        write the closed-form pose into q and solve this frame again (same iterations). Nothing is clamped or held."""
+        tg = np.asarray(tg)
+        if self._check_ok is None:                            # the target-row order is assumed: torso 1, L/R shoulder 2/5, L/R elbow 3/6
+            sh = np.linalg.norm(tg[2][:3] - tg[5][:3])
+            self._check_ok = len(tg) >= 8 and 0.15 < sh < 0.7
+            if not self._check_ok:
+                print(f"[retarget] arm check OFF: target rows are not in the expected order (shoulder gap {sh:.2f} m)", flush=True)
+        if not self._check_ok:
+            return row
+        s = arm_seed(tg)
+        v = np.array([*s[15], *s[22]])
+        if np.abs(v - row[[7 + a for a in (15, 16, 17, 18, 22, 23, 24, 25)]]).max() <= self.arm_check:
+            return row
+        q = self.q.numpy()
+        for base in (15, 22):
+            for k, x in enumerate(s[base]):
+                q[0, 7 + base + k] = np.clip(x, *LIM[base + k])
+        wp.copy(self.q, wp.array(q, dtype=wp.float32))
+        self.n_checked += 1
+        self.solver.step(self.q, self.q, iterations=self.pipe.ik_iterations)
+        return self._post(tg)
 
     @staticmethod
     def _stuck(jp, m=0.05):

@@ -41,6 +41,24 @@ Debug: `live_run --refrec F.npz` records the reference stream + per-tick targets
 ## Stuck-arm recovery (retargeter, on by default)
 The IK is warm-started from the previous frame. In a 45 s test (standing, arms hanging) the left arm fell into a bad solution (shoulder pitch -3.0, elbow -1.05, both at their limits) and stayed there for good, though the same GEM-X frame solved from scratch gave a normal arm. Now, if a shoulder pitch or elbow ends a frame within 0.05 rad of its limit, that frame is solved again from the settled start pose. No clamp: a real pose there solves to the same answer. On that recording: 2 recoveries in 2291 frames, 0 frames stuck (was ~1000+).  `LiveRetarget(..., recover=False)` turns it off.
 
+## Arm check + low smoothing (retargeter, on by default; why)
+Symptom (2026-12-22): standing in a T-pose, the robot's arms pointed forward / to one side. Cause: the IK is warm-started from the previous frame and
+the soma-retargeter smooths with weight 5.5 toward that frame; shoulder roll (the joint that raises the arm sideways) is pulled hardest. With only
+8 iterations per frame the solve then stays in a wrong arm branch for seconds. (The 2026-12-15 run looked fine because it used 24 iterations: slower, 32 ms, but more room to escape.)
+Fix, two parts, both flags of `retarget_worker.py`:
+- `--smooth 0.5` (was 5.5): less pull toward the previous frame once warmed up.  Cost: ~10% less smoothing, a little more jitter (arm |dq| 0.026 -> ~0.025, not visible in the numbers).  `--smooth 5.5` restores the old behaviour.
+- `--arm-check 0.6`: each frame a closed-form arm pose is computed from the targets (`arm_seed.py`: elbow direction -> shoulder pitch/roll, elbow rotation -> yaw/elbow, ~0.1 ms). If any arm joint of the IK result is more than 0.6 rad from it, the frame is solved again starting from that pose (+8 ms on those frames, ~1% of them). Nothing is clamped or held; it only chooses the starting point of the solve. `--arm-check 0` turns it off. Seeding every frame was tried and is worse (arm jitter 2-3x).
+Measured on the 611 frames (20 s, far from camera, full body) of the 2026-12-22 recording, mean distance of elbow+wrist to the human's targets, cm (T-pose + arms up / standing / legs+arms), ms per frame:
+| IK iters, smoothing | whole | T-pose | standing | legs+arms | ms |
+|---|---|---|---|---|---|
+| 8, 5.5 (old default) | 9.5 | 11.9 | 5.1 | 9.9 | 16 |
+| 24, 5.5 (Dec 15) | 7.7 | 8.8 | 4.3 | 8.3 | 32 |
+| 8, 0.5 | 7.3 | 8.3 | 4.0 | 8.0 | 16.5 |
+| **8, 0.5 + check 0.6 (default now)** | **7.2** | **8.1** | **4.0** | **8.0** | **16.6** |
+| 24, 0.5 | 7.1 | 7.8 | 3.9 | 8.0 | 32 |
+Caveats: comparing joint angles with a fresh solve is misleading (shoulder yaw/elbow twist are ambiguous and the fresh solve has its own 10 cm error), so the table is in Cartesian space. Even the best row leaves the wrist >10 cm off the target on about half the frames (likely G1 arm size vs the human's; untested). Legs not checked; not yet tested on the robot.
+GPU note: the IK already runs on cuda:0 (CPU is slower, 27 vs 18 ms at 8 iterations); one solve per frame is launch-latency bound (~12 ms fixed + 0.75 ms/iteration).
+
 ## Faster GEM-X (opt-in flags of `gemx_worker.py`, off by default; `pc_pipeline.sh` passes extra arguments on)
 Measured on 120 camera frames, free GPU: 60.5 ms/frame baseline -> 14.3 ms with both flags. Pose difference vs baseline 0.005 rad mean.
 - `--trt`: ViTPose via ONNX Runtime TensorRT provider, fp16 (first start builds an engine, cached in `~/.cache/g1live_trt`). `pc_pipeline.sh` puts the extracted TensorRT libs on LD_LIBRARY_PATH (override with `TRT_LIB`); without it ONNX Runtime silently falls back to CPU.
