@@ -30,3 +30,10 @@ client's clip from the same retargeted take (offline CSV -> level_floor -> make_
 live floor (0.8 s min window, 0.3 s low-pass) vs client: lowest-sole height differs by 0.5 cm mean / 0.8 cm max, no frame below -2 cm,
 none floating > 5 cm. A 2 s window (first try) lagged the 18 cm height drift and floated 5 cm. Not live: the client's tilted-floor
 plane fit (needs a whole walk).
+
+## Shoulder branch pick (`--arm-branch`, opt-in, off by default)
+The IK can leave a shoulder on an equivalent joint triple near roll ~ pi/2 (pitch at its limit), which swings the arm when the stream is slow.
+`--arm-branch` replaces (p, r, y) by (p+-pi, pi-r, y+-pi) when that is in range and nearer the previous frame. Same arm rotation, nothing clamped.
+Camera chain (PC):  `ARM_BRANCH=1 scripts/pc_pipeline.sh`   or by hand:  `CUDA_VISIBLE_DEVICES="" PYTHONPATH=src <soma venv>/bin/python scripts/retarget_worker.py --arm-branch`
+Debug: `live_run --refrec F.npz` records the reference stream + per-tick targets; `scripts/ref_replay.py F.npz [--arm-branch]` replays it on :5602.
+`gemx_worker.py --dump DIR` saves every processed frame (jpg) and its SOMA output.

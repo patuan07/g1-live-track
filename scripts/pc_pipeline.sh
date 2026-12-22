@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PC side of the live chain: gemx_worker (GPU) + retarget_worker (CPU). Frames from the laptop arrive on :5600, G1 reference frames
-# leave on :5602 (the feeder on the laptop connects there).  Test with a video instead of the laptop:  SOURCE=video.mp4 [FPS=15] $0
+# leave on :5602 (the feeder on the laptop connects there).  ARM_BRANCH=1 $0 = retarget_worker --arm-branch (opt-in shoulder branch pick).  Test with a video instead of the laptop:  SOURCE=video.mp4 [FPS=15] $0
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 TUAN="${TUAN:-$HOME/workspace/tuan}"
@@ -12,7 +12,7 @@ LOG="${LOG:-$HERE/logs}"; mkdir -p "$LOG"
 cd "$GEMX"
 export GEMX_ROOT="$GEMX" PYTHONUNBUFFERED=1 OMP_NUM_THREADS=4 CUDA_VISIBLE_DEVICES_RT=""
 trap 'kill 0' EXIT
-CUDA_VISIBLE_DEVICES="" PYTHONPATH="$HERE/src" "$SOMA_PY" "$HERE/scripts/retarget_worker.py" >"$LOG/retarget.log" 2>&1 &
+CUDA_VISIBLE_DEVICES="" PYTHONPATH="$HERE/src" "$SOMA_PY" "$HERE/scripts/retarget_worker.py" ${ARM_BRANCH:+--arm-branch} >"$LOG/retarget.log" 2>&1 &
 sleep 3
 SRC=(); [[ -n "${SOURCE:-}" ]] && SRC=(--source "$SOURCE" ${FPS:+--fps "$FPS"} ${LOOP:+--loop})
 PYTHONPATH="$HERE/src:$SONIC_EX" "$GEM_PY" "$HERE/scripts/gemx_worker.py" "${SRC[@]}" "$@" 2>&1 | tee "$LOG/gemx.log"
