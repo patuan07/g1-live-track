@@ -32,14 +32,19 @@ def _rx(a):
     return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
 
 
+UP = -0.2   # upper arm pointing up in the torso frame (d_z > UP): the pitch wraps around +-pi there and the seed flips between frames, so no seed
+
+
 def arm_seed(tg):
-    """-> {first_joint: (pitch, roll, yaw, elbow)} for both arms (joint indices 15..18 and 22..25), radians, unclipped."""
+    """-> {first_joint: (pitch, roll, yaw, elbow)} for the arms that have a usable seed (joint indices 15..18 and 22..25), radians, unclipped."""
     tg = np.asarray(tg, float)
     Rt = quat_to_mat(tg[1][3:7])
     out = {}
     for ish, iel, base in ARMS:
         d = Rt.T @ (tg[iel][0:3] - tg[ish][0:3])
         d /= np.linalg.norm(d)
+        if d[2] > UP:
+            continue
         r, p = np.arcsin(np.clip(d[1], -1, 1)), np.arctan2(-d[0], -d[2])
         M2 = (_ry(p) @ _rx(r)).T @ (Rt.T @ quat_to_mat(tg[iel][3:7]))
         out[base] = (p, r, np.arctan2(-M2[0, 1], M2[1, 1]), np.arctan2(-M2[2, 0], M2[2, 2]))

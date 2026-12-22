@@ -51,9 +51,9 @@ _CFG = UnitreeG129DOF_CSVConfig()
 
 
 class LiveRetarget:
-    def __init__(self, identity_coeffs, scale_params, fps=30.0, arm_branch=False, recover=True, smooth=0.5, arm_check=0.6):
+    def __init__(self, identity_coeffs, scale_params, fps=30.0, arm_branch=False, recover=True, smooth=0.5, arm_check=0.0):
         """smooth: weight of the IK's pull toward the previous frame once warmed up (the soma-retargeter's own default is 5.5);
-        arm_check: re-solve a frame from the closed-form arm pose when an arm joint differs from it by more than this many rad (0 = off).
+        arm_check: opt-in (0 = off): re-solve a frame from the closed-form arm pose when an arm joint differs from it by more than this many rad.
         Both exist because the warm-started IK stays in a wrong arm branch otherwise (README, "Arm check")."""
         self.fps = fps
         self.smooth_w, self.arm_check, self.n_checked, self._check_ok = smooth, arm_check, 0, None
@@ -163,12 +163,11 @@ class LiveRetarget:
                 print(f"[retarget] arm check OFF: target rows are not in the expected order (shoulder gap {sh:.2f} m)", flush=True)
         if not self._check_ok:
             return row
-        s = arm_seed(tg)
-        v = np.array([*s[15], *s[22]])
-        if np.abs(v - row[[7 + a for a in (15, 16, 17, 18, 22, 23, 24, 25)]]).max() <= self.arm_check:
+        s = arm_seed(tg)                                      # only the arms that do not point up (there the seed is not reliable)
+        if not s or max(np.abs(np.array(v) - row[[7 + base + k for k in range(4)]]).max() for base, v in s.items()) <= self.arm_check:
             return row
         q = self.q.numpy()
-        for base in (15, 22):
+        for base in s:
             for k, x in enumerate(s[base]):
                 q[0, 7 + base + k] = np.clip(x, *LIM[base + k])
         wp.copy(self.q, wp.array(q, dtype=wp.float32))

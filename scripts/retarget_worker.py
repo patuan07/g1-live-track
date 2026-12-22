@@ -26,7 +26,7 @@ def main():
     ap.add_argument("--ik-iters", type=int, default=0, metavar="N", help="opt-in: IK iterations per frame (default: the retargeter's 24; warm-started, so ~5 is close)")
     ap.add_argument("--no-post", action="store_true", help="opt-in: skip the retargeter's feet stabilizer (~11 ms/frame; the joint-limit clamp stays)")
     ap.add_argument("--smooth", type=float, default=0.5, metavar="W", help="IK pull toward the previous frame (the soma-retargeter's own default is 5.5; at 5.5 the warm-started IK keeps wrong arm poses, README 'Arm check')")
-    ap.add_argument("--arm-check", type=float, default=0.6, metavar="RAD", help="re-solve a frame from a closed-form arm pose when an arm joint is more than RAD from it (0 = off; ~0.1 ms, 1-2%% of frames re-solved)")
+    ap.add_argument("--arm-check", type=float, default=0.0, metavar="RAD", help="re-solve a frame from a closed-form arm pose when an arm joint is more than RAD from it (opt-in, off by default: each correction switches the IK to another arm branch = a visible snap, README 'Arm check')")
     a = ap.parse_args()
 
     q, cond = collections.deque(), threading.Condition()
