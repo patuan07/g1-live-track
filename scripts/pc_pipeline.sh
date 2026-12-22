@@ -15,4 +15,6 @@ trap 'kill 0' EXIT
 CUDA_VISIBLE_DEVICES="" PYTHONPATH="$HERE/src" "$SOMA_PY" "$HERE/scripts/retarget_worker.py" ${ARM_BRANCH:+--arm-branch} ${RETARGET_ARGS:-} >"$LOG/retarget.log" 2>&1 &
 sleep 3
 SRC=(); [[ -n "${SOURCE:-}" ]] && SRC=(--source "$SOURCE" ${FPS:+--fps "$FPS"} ${LOOP:+--loop})
+TRT_LIB="${TRT_LIB:-$HOME/workspace/tuan/sonic-workspace/TensorRT-extract/TensorRT-10.13.3.9/targets/x86_64-linux-gnu/lib}"   # for --trt
+export LD_LIBRARY_PATH="$TRT_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 PYTHONPATH="$HERE/src:$SONIC_EX" "$GEM_PY" "$HERE/scripts/gemx_worker.py" "${SRC[@]}" "$@" 2>&1 | tee "$LOG/gemx.log"
