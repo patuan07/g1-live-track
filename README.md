@@ -38,6 +38,9 @@ Camera chain (PC):  `ARM_BRANCH=1 scripts/pc_pipeline.sh`   or by hand:  `CUDA_V
 Debug: `live_run --refrec F.npz` records the reference stream + per-tick targets; `scripts/ref_replay.py F.npz [--arm-branch]` replays it on :5602.
 `gemx_worker.py --dump DIR` saves every processed frame (jpg) and its SOMA output.
 
+## Stuck-arm recovery (retargeter, on by default)
+The IK is warm-started from the previous frame. In a 45 s test (standing, arms hanging) the left arm fell into a bad solution (shoulder pitch -3.0, elbow -1.05, both at their limits) and stayed there for good, though the same GEM-X frame solved from scratch gave a normal arm. Now, if a shoulder pitch or elbow ends a frame within 0.05 rad of its limit, that frame is solved again from the settled start pose. No clamp: a real pose there solves to the same answer. On that recording: 2 recoveries in 2291 frames, 0 frames stuck (was ~1000+).  `LiveRetarget(..., recover=False)` turns it off.
+
 ## Faster GEM-X (opt-in flags of `gemx_worker.py`, off by default; `pc_pipeline.sh` passes extra arguments on)
 Measured on 120 camera frames, free GPU: 60.5 ms/frame baseline -> 14.3 ms with both flags. Pose difference vs baseline 0.005 rad mean.
 - `--trt`: ViTPose via ONNX Runtime TensorRT provider, fp16 (first start builds an engine, cached in `~/.cache/g1live_trt`). `pc_pipeline.sh` puts the extracted TensorRT libs on LD_LIBRARY_PATH (override with `TRT_LIB`); without it ONNX Runtime silently falls back to CPU.

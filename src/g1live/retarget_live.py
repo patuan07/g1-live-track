@@ -50,9 +50,10 @@ _CFG = UnitreeG129DOF_CSVConfig()
 
 
 class LiveRetarget:
-    def __init__(self, identity_coeffs, scale_params, fps=30.0, arm_branch=False):
+    def __init__(self, identity_coeffs, scale_params, fps=30.0, arm_branch=False, recover=True):
         self.fps = fps
         self.arm_branch, self.prev_jp = arm_branch, None
+        self.recover, self.n_recovered = recover, 0
         self.identity = torch.as_tensor(identity_coeffs)
         self.scale = torch.as_tensor(scale_params)
         self.skel = build_soma_skeleton_from_model(self.identity, self.scale)
@@ -117,17 +118,29 @@ class LiveRetarget:
             for f in range(self.n_warm):
                 self._solve(self.targets[f], f)
             self.started, self.frame = True, self.n_warm
+            self.q0 = wp.clone(self.q)                        # the settled start pose: where a stuck solve is restarted from
             tg = self.targets[self.n_warm]
         else:
             self.pipe.clear()
             self.pipe.initialization_pose_saved = self.pipe.initialization_pose
             tg = self._targets_of(buf)
         row = self._solve(tg, self.frame)
-        self.frame += 1
         jp, pos, q = self._convert(row)
+        if self.recover and self._stuck(jp):                  # warm-started IK fell into a bad arm solution (shoulder/elbow pinned at
+            wp.copy(self.q, self.q0)                          # a limit for good): solve this frame again from the start pose
+            self.n_recovered += 1
+            row = self._solve(tg, self.frame)
+            jp, pos, q = self._convert(row)
+        self.frame += 1
         if self.arm_branch:
             jp = self._arm_branch(jp)
         return jp, pos, q
+
+    @staticmethod
+    def _stuck(jp, m=0.05):
+        # shoulder pitch (15, 22) and elbow (18, 25) at either end of their range; a real pose there solves to the same answer again
+        return any(jp[i] < lo + m or jp[i] > hi - m for i in (15, 22) for lo, hi in [(-3.0892, 2.6704)]) or \
+               any(jp[i] < -1.0472 + m or jp[i] > 2.0944 - m for i in (18, 25))
 
     def _arm_branch(self, jp):
         self.prev_jp = pick_arm_branch(jp, self.prev_jp)
