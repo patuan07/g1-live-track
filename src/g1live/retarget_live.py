@@ -30,6 +30,7 @@ from scripts.demo.retarget_utils import (SpaceConverter, FacingDirectionType, bu
 from soma_retargeter.assets.csv import UnitreeG129DOF_CSVConfig  # noqa: E402
 from soma_retargeter.pipelines import newton_pipeline as npl  # noqa: E402
 from soma_retargeter.pipelines.feet_stabilizer import FeetStabilizer  # noqa: E402
+from g1live.arm_branch import pick_arm_branch  # noqa: E402
 from soma_retargeter.pipelines.joint_limit_clamper import JointLimitClamper  # noqa: E402
 import soma_retargeter.utils.newton_utils as newton_utils  # noqa: E402
 
@@ -49,8 +50,9 @@ _CFG = UnitreeG129DOF_CSVConfig()
 
 
 class LiveRetarget:
-    def __init__(self, identity_coeffs, scale_params, fps=30.0):
+    def __init__(self, identity_coeffs, scale_params, fps=30.0, arm_branch=False):
         self.fps = fps
+        self.arm_branch, self.prev_jp = arm_branch, None
         self.identity = torch.as_tensor(identity_coeffs)
         self.scale = torch.as_tensor(scale_params)
         self.skel = build_soma_skeleton_from_model(self.identity, self.scale)
@@ -122,7 +124,14 @@ class LiveRetarget:
             tg = self._targets_of(buf)
         row = self._solve(tg, self.frame)
         self.frame += 1
-        return self._convert(row)
+        jp, pos, q = self._convert(row)
+        if self.arm_branch:
+            jp = self._arm_branch(jp)
+        return jp, pos, q
+
+    def _arm_branch(self, jp):
+        self.prev_jp = pick_arm_branch(jp, self.prev_jp)
+        return self.prev_jp
 
     def _targets_of(self, buf):
         p = self.pipe

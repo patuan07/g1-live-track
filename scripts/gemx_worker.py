@@ -170,6 +170,8 @@ def main():
         else:
             net.send(out, dict(seq=n, t_cap=t_cap, ok=False, q=round(q, 2), gem_ms=round(gem_ms, 1)))
         n += 1
+        if a.dump and n % 100 == 0:
+            save_dump(a, dumped)                                   # survives kill / Ctrl-C
         ms.append(gem_ms)
         if time.time() - t_rate > 2:
             print(f"\r[gemx] {len(ms) / (time.time() - t_rate):4.1f} fps  "

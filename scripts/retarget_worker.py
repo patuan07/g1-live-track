@@ -22,6 +22,7 @@ def main():
     ap.add_argument("--gem-port", type=int, default=5601)
     ap.add_argument("--ref-port", type=int, default=5602)
     ap.add_argument("--backlog", type=int, default=3, help="frames allowed to wait before the oldest are dropped")
+    ap.add_argument("--arm-branch", action="store_true", help="opt-in: pick the in-range shoulder joint triple (same arm rotation) nearest the previous frame")
     a = ap.parse_args()
 
     q, cond = collections.deque(), threading.Condition()
@@ -63,7 +64,7 @@ def main():
             t = time.time()
             ident, scale, go, bp = net.unpack(payload, *h["sizes"])
             if rt is None:
-                rt = LiveRetarget(ident.reshape(1, -1), scale.reshape(1, -1))
+                rt = LiveRetarget(ident.reshape(1, -1), scale.reshape(1, -1), arm_branch=a.arm_branch)
                 print("[retarget] body shape taken from the first frame", flush=True)
             jp, rp, rq = rt.step(go, bp, None)
             out.update(ok=True, rt_ms=round((time.time() - t) * 1e3, 1))
